@@ -10,7 +10,7 @@
     "start": "src/run.sh",
     "download": "node src/download.mjs",
     "status": "python3 -I src/status.py",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "playwright": "1.65.2"
