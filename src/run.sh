@@ -25,21 +25,40 @@ if [ "${COOKIE_SOURCE:-file}" = file ] && [ ! -r "$COOKIES" ]; then
 fi
 
 PASS="${1:-${PASS:-1}}"; shift 2>/dev/null
+
+# `docker stop` signals only this script. Pass it on to the downloader so in-flight files finish,
+# and cut any wait short. (Without a trap, bash would die at once and Docker would kill node mid-file.)
+child=0; sleeper=0; stopping=0
+on_signal() {  # $1: forward the signal to node? (Ctrl+C in a terminal already reaches node directly)
+  stopping=1
+  if [ "$child" -ne 0 ] && kill -0 "$child" 2>/dev/null; then [ "$1" = forward ] && kill -TERM "$child" 2>/dev/null; return; fi
+  [ "$sleeper" -ne 0 ] && kill "$sleeper" 2>/dev/null
+  echo "RUN PAUSED on request"; exit 0
+}
+trap 'on_signal forward' TERM
+trap 'on_signal' INT
+pause() { sleep "$1" & sleeper=$!; wait "$sleeper"; sleeper=0; }   # a signal interrupts this wait at once
+run_downloader() {
+  node "$APP/src/download.mjs" --pass "$PASS" "$@" & child=$!
+  wait "$child"; code=$?
+  while kill -0 "$child" 2>/dev/null; do wait "$child"; code=$?; done  # a signal interrupts wait; keep waiting for node
+  child=0
+}
+
 fails=0
 while [ $fails -lt 20 ]; do
-  node "$APP/src/download.mjs" --pass "$PASS" "$@"
-  code=$?
+  run_downloader "$@"
   python3 -I "$APP/src/build_manifest.py"
   case $code in
     0) echo "RUN COMPLETE (pass $PASS) — summary in _meta/last_run.json"; exit 0 ;;
     3) echo "RUN PAUSED: free space below MIN_FREE_GB"; exit 0 ;;
     4|130) echo "RUN PAUSED on request"; exit 0 ;;
     5) echo "$(date '+%F %T') LOGIN EXPIRED/MISSING: put a fresh cookies.json in place (see README); retrying in 10 min"
-       sleep 600; continue ;;
+       pause 600; continue ;;
   esac
-  [ -e _meta/STOP ] && { echo "RUN PAUSED on request"; exit 0; }
+  [ $stopping -eq 1 ] || [ -e _meta/STOP ] && { echo "RUN PAUSED on request"; exit 0; }
   fails=$((fails+1))
-  echo "run exited with $code; restarting in 5 min (attempt $fails/20)"; sleep 300
+  echo "run exited with $code; restarting in 5 min (attempt $fails/20)"; pause 300
   [ -e _meta/STOP ] && { echo "RUN PAUSED on request"; exit 0; }
 done
 echo "giving up after 20 failed attempts; see _meta/download.log"

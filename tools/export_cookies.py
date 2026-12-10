@@ -86,7 +86,7 @@ def main():
         for f in glob.glob(os.path.join(profile, 'cookies.sqlite*')):  # copy: Firefox keeps the db locked
             shutil.copy(f, tmp)
         db = sqlite3.connect(os.path.join(tmp, 'cookies.sqlite'))
-        rows = db.execute("select host,name,value,path,expiry,isSecure,isHttpOnly from moz_cookies where host like '%humblebundle.com'")
+        rows = db.execute("select host,name,value,path,expiry,isSecure,isHttpOnly from moz_cookies where host = 'humblebundle.com' or host like '%.humblebundle.com'")
         for h, n, v, p, e, s, ho in rows:
             e = e / 1000 if e > 1e11 else e
             cookies[(h, n, p)] = dict(name=n, value=v, domain=h, path=p, expires=e, secure=bool(s), httpOnly=bool(ho), sameSite='Lax')
@@ -97,7 +97,7 @@ def main():
     ss = os.path.join(profile, 'sessionstore-backups', 'recovery.jsonlz4')
     if os.path.exists(ss):
         for c in mozlz4(ss).get('cookies', []):
-            if c.get('host', '').endswith('humblebundle.com'):
+            if c.get('host', '').lstrip('.') == 'humblebundle.com' or c.get('host', '').endswith('.humblebundle.com'):
                 cookies[(c['host'], c['name'], c.get('path', '/'))] = dict(
                     name=c['name'], value=c['value'], domain=c['host'], path=c.get('path', '/'),
                     secure=bool(c.get('secure')), httpOnly=bool(c.get('httponly')), sameSite='Lax')

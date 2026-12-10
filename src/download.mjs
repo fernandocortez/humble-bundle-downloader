@@ -174,7 +174,7 @@ async function fetchBundle(peId, attempt = 0) {
 
 // ---------- job queue ----------
 const jobs = [];
-let bundleIdx = 0, fetching = null, queuedEnts = 0, stop = false, paused = false, stopRequested = false, signingBroken = false;
+let bundleIdx = 0, fetching = null, queuedEnts = 0, stop = false, paused = false, stopRequested = false, signingBroken = false, authLost = false;
 const stats = { files: 0, bytes: 0, linked: 0, skipped: 0, failed: 0, ents: 0, unavailable: 0 };
 const failures = []; // {title, filename, reason}
 const fail = (title, filename, reason) => { stats.failed++; failures.push({ title, filename, reason: redact(reason) }); };
@@ -248,8 +248,9 @@ const SIGN_BACKOFF = [5, 15, 30, 60]; // seconds
 async function signEntitlement(job, attempt = 0) {
   const r = await page.evaluate(async ({ id, action }) => {
     const r = await fetch('/home/library/content/' + id, { method: 'POST', headers: { accept: 'text/x-component', 'next-action': action, 'content-type': 'text/plain;charset=UTF-8' }, body: JSON.stringify([[id]]) });
-    return { s: r.status, t: await r.text() };
+    return { s: r.status, url: r.url, t: await r.text() };
   }, { id: job.id, action: SIGN_ACTION });
+  if (r.url && !new URL(r.url).pathname.startsWith('/home/library')) throw new AuthError(`signing redirected to ${redact(r.url)} (login expired?)`);
   const j = parseActionResult(r.t);
   if (j?.ok && j.data?.signedUrls) {
     const { map, expiresAt } = signedUrlMap({ signedUrls: { signedUrls: j.data.signedUrls, expiresAt: j.data.expiresAt } });
@@ -344,7 +345,7 @@ async function getFile(job, f, stageDir) {
       if (r.checksum === 'differs-from-humble') log(`  ! ${f.filename}: checksum differs from Humble's listing (file structure OK; likely re-uploaded by publisher)`);
       return { ...r, staged };
     } catch (e) {
-      if (e instanceof Unavailable || e instanceof SigningError) throw e;
+      if (e instanceof Unavailable || e instanceof SigningError || e instanceof AuthError) throw e;
       if (e instanceof Expired) { log(`  URL expired for ${f.filename}; refreshing`); job.expiresAt = 0; continue; }
       log(`  retry ${attempt + 1}/5 ${f.filename}: ${redact(e.message)}`);
       await sleep(5000 * (attempt + 1));
@@ -367,9 +368,17 @@ async function processJob(job) {
   fs.mkdirSync(stageDir, { recursive: true });
   const got = []; // {f, staged|null, dupOf|null}
   for (const f of job.files) {
-    if (f.md5 && inflight.has(f.md5)) await inflight.get(f.md5).catch(() => { });
+    const other = f.md5 && inflight.has(f.md5) ? await inflight.get(f.md5).catch(() => null) : null;
     const prior = f.md5 && doneByMd5.get(f.md5);
     if (prior) { got.push({ f, dupOf: prior }); continue; }
+    if (other?.staged && fs.existsSync(other.staged)) { // another worker has the same file staged but not filed yet: share it
+      const staged = path.join(stageDir, f.stageName || f.filename);
+      try {
+        for (const x of [staged, staged + '.part']) fs.rmSync(x, { force: true });
+        fs.linkSync(other.staged, staged); got.push({ f, staged, res: { ...other, staged } });
+        log(`  = ${f.ext.padEnd(4)} same file another worker just downloaded  ${job.title}`); continue;
+      } catch { }
+    }
     const need = Math.max(0, f.size - ((() => { try { return fs.statSync(path.join(stageDir, (f.stageName || f.filename) + '.part')).size; } catch { return 0; } })()));
     const d = diskWouldExceed(need);
     if (d.exceed) { if (!paused) log(`PAUSE: free space would drop below ${MIN_FREE / 1e9} GB (disk ${d.pct}% used). Stopping new downloads.`); paused = stop = true; return; }
@@ -383,6 +392,10 @@ async function processJob(job) {
       got.push({ f, staged: res.staged, res });
       log(`  ✓ ${f.ext.padEnd(4)} ${MB(f.size).padStart(10)} ${(f.size / 1e6 / Math.max(1, (Date.now() - t1) / 1000)).toFixed(1).padStart(6)} MB/s  ${job.title}`);
     } catch (e) {
+      if (e instanceof AuthError) {
+        if (!authLost) log(`LOGIN LOST: ${redact(e.message)}; finishing current items, then waiting for fresh cookies`);
+        authLost = stop = true; break;
+      }
       if (e instanceof SigningError && ++signFailStreak >= 5 && !signingBroken) {
         signingBroken = stop = true;
         log('STOPPING: signing failed for 5 items in a row even after rediscovery; Humble has probably changed its site. Failed items are retried on the next run.');
@@ -390,7 +403,8 @@ async function processJob(job) {
       if (e instanceof Unavailable) { stats.unavailable++; markUnavailable({ entitlement: job.id, title: job.title, bundle: job.bundle, filename: f.filename, reason: e.message }); }
       fail(job.title, f.filename, e.message);
       log(`  ✗ FAILED ${f.filename} (${job.title}): ${redact(e.message)}`);
-    } finally { reserved.delete(key); if (f.md5) inflight.delete(f.md5); }
+      if (e instanceof SigningError) break; // signing is per item: its other files would fail the same way (they're retried next run)
+    } finally { reserved.delete(key); if (f.md5 && inflight.get(f.md5) === p) inflight.delete(f.md5); }
   }
   if (!got.length) { try { fs.rmdirSync(stageDir); } catch { } return; }
   // publisher: bundle name/map -> file metadata -> previously recorded for same md5 -> bundle name
@@ -404,6 +418,8 @@ async function processJob(job) {
   fs.mkdirSync(dir, { recursive: true });
   for (const g of got) {
     const { f } = g;
+    const filed = g.staged && f.md5 && doneByMd5.get(f.md5);
+    if (filed && fs.existsSync(path.join(ROOT, filed.path))) { fs.unlinkSync(g.staged); g.staged = null; g.res = null; g.dupOf = filed; }
     const { target, exists } = uniqueTarget(dir, seg(f.filename, 200), f.md5, g.res?.md5 || g.dupOf?.md5);
     const rel = path.relative(ROOT, target);
     const h = g.res || g.dupOf;
@@ -450,7 +466,7 @@ try {
   log(`${bundles.length} bundles/purchases with DRM-free downloads`);
   ticker = setInterval(() => { const s = (Date.now() - t0) / 1000; log(`-- progress: ${stats.ents} items, ${stats.files} files, ${GB(stats.bytes)} in ${(s / 60).toFixed(0)} min (${(stats.bytes / 1e6 / s).toFixed(1)} MB/s), bundle ${bundleIdx}/${bundles.length}, disk ${diskWouldExceed(0).pct}%`); }, 5 * 60e3);
   await Promise.all(Array.from({ length: CONC }, (_, i) => worker(i + 1)));
-  code = signingBroken ? 1 : paused ? 3 : stopRequested ? 4 : 0;
+  code = authLost ? 5 : signingBroken ? 1 : paused ? 3 : stopRequested ? 4 : 0;
 } catch (e) { log('FATAL', redact(e.stack || e.message)); code = e instanceof AuthError ? 5 : 1; }
 finally { clearInterval(ticker); await browser?.close().catch(() => { }); }
 removeEmptyIncoming();

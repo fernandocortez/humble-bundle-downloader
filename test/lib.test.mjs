@@ -83,6 +83,7 @@ test('structureVerdict', () => {
   assert.equal(structureVerdict(pad(Buffer.from('Rar!\x1a\x07\x00')), Buffer.alloc(10), 'cbr'), true);
   assert.equal(structureVerdict(zipHead, eocd, 'cbr'), true, 'a ZIP named .cbr is fine');
   assert.equal(structureVerdict(pad(Buffer.from('<html>')), Buffer.alloc(10), 'cbr'), false);
+  assert.equal(structureVerdict(pad(Buffer.from('<html>')), Buffer.alloc(10), 'epub'), false, 'no zip check needed for an HTML page');
   const mobi = Buffer.alloc(68); mobi.write('BOOKMOBI', 60, 'latin1');
   assert.equal(structureVerdict(mobi, Buffer.alloc(10), 'mobi'), true);
   assert.equal(structureVerdict(Buffer.alloc(0), Buffer.alloc(0), 'pdf'), false);

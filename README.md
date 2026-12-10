@@ -196,7 +196,7 @@ container that exits on its own, including a clean finish. See [Did it finish or
 | Live log | `tail -f data/_meta/download.log`, or Container Manager → Container → humble-downloader → Log |
 | Pause gracefully (in-flight files finish) | `touch data/_meta/STOP`; the container exits when they're done |
 | Resume | `rm data/_meta/STOP`, then start the project or container again |
-| Stop now | Stop the container; partial files resume next time |
+| Stop | Stop the container. Files already downloading finish first (up to 30 min, `stop_grace_period`); stop it again to abort at once. Partial files resume next time |
 | Last run's result and failures | `data/_meta/last_run.json` |
 
 `status.py` shows whether a run is active, files and GB so far, the bundle count (n of N), speed,
@@ -307,19 +307,18 @@ The publisher is decided in this order:
 `aliases` merge spelling variants ("O'Reilly Media, Inc." → `O'Reilly`). To improve the folders,
 add entries to `src/publishers.json`, rebuild or restart the container, and re-file what's already downloaded:
 
+The container exits when a run finishes, so start a one-off container from the same image and
+volume. Run these from the project folder, with your own `PUID:PGID`:
+
 ```sh
-sudo docker exec humble-downloader python3 -I /app/src/reorganize.py           # preview
-sudo docker exec humble-downloader python3 -I /app/src/reorganize.py --apply   # move files
+sudo docker run --rm -u 1026:100 -v "$PWD/data:/data" --entrypoint python3 humble-downloader -I /app/src/reorganize.py           # preview
+sudo docker run --rm -u 1026:100 -v "$PWD/data:/data" --entrypoint python3 humble-downloader -I /app/src/reorganize.py --apply   # move files
 ```
 
 `reorganize.py` only touches items that ended up in a bundle-name folder. It moves their files,
 updates `downloaded.jsonl` (keeping a `.bak`), and rebuilds the manifest. It refuses to run while a
-download is active. Because the container exits when a run finishes, use `docker run` for it instead,
-with the same volume:
-
-```sh
-sudo docker run --rm -u 1026:100 -v "$PWD/data:/data" --entrypoint python3 humble-downloader -I /app/src/reorganize.py --apply
-```
+download looks active. If the container was killed (out of memory, or the NAS lost power) the log has
+no end marker; when you're sure nothing is running, add `--force`.
 
 ## Troubleshooting
 
@@ -336,7 +335,7 @@ Use either of these:
 
 | Exit code | Meaning |
 |---|---|
-| `0` | Finished, paused for low disk, or stopped on request. The log says which. |
+| `0` | Finished, paused for low disk, stopped on request, or a `SETUP ERROR` (exiting 0 keeps `restart: on-failure` from looping on a setup problem). The log says which. |
 | `1` | Gave up after 20 automatic restarts, or download links could not be created for 5 items in a row (usually a Humble site change). |
 | `137` with `OOMKilled true` | Out of memory: raise `mem_limit` or lower `CONCURRENCY`. |
 
@@ -349,9 +348,10 @@ The container user (`PUID:PGID`) doesn't own the data folder. Run `id` over SSH,
 
 The file is missing, or owned by another user. Re-check [step 3](#3-give-it-your-humble-login).
 
-### `LOGIN EXPIRED/MISSING`
+### `LOGIN EXPIRED/MISSING` or `LOGIN LOST`
 
-Your Humble session ended, for example because you logged out or the session expired. Export
+Your Humble session ended, for example because you logged out or the session expired. If it ends
+mid-run, files already downloading finish first and the run exits with code 5. Export
 `cookies.json` again and copy it over the old one. The container checks every 10 minutes and continues
 by itself; there's no need to restart it.
 

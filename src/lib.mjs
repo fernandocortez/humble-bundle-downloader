@@ -117,7 +117,7 @@ export function structureVerdict(head, tail, ext) {
   if (!head.length) return false;
   const eocd = tail.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06])); // zip end-of-central-directory
   if (ext === 'pdf') return head.subarray(0, 5).toString('latin1') === '%PDF-' && tail.includes('%%EOF');
-  if (['epub', 'cbz', 'zip'].includes(ext)) return eocd || 'zip';
+  if (['epub', 'cbz', 'zip'].includes(ext)) return isZipHead(head) ? (eocd || 'zip') : false; // e.g. an HTML error page
   // .cbr is usually RAR, but many publishers ship a ZIP of images under a .cbr name
   if (ext === 'cbr') return head.subarray(0, 4).toString('latin1') === 'Rar!' || (isZipHead(head) ? (eocd || 'zip') : false);
   if (ext === 'mobi' || ext === 'prc') { const t = head.subarray(60, 68).toString('latin1'); return t === 'BOOKMOBI' || t === 'TEXtREAd'; }
