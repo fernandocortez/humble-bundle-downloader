@@ -32,12 +32,15 @@ test('publisher rules', () => {
   assert.deepEqual(publisherFromBundle('Humble Manga Bundle: Fairy Tail presented by Kodansha'), { publisher: 'Kodansha', source: 'bundle-name' });
   assert.deepEqual(publisherFromBundle('Humble Comics Bundle: Best of BOOM!'), { publisher: 'BOOM! Studios', source: 'bundle-map' });
   assert.equal(publisherFromBundle('Humble Book Bundle: Game Developer by Taylor & Francis').publisher, 'Taylor & Francis');
-  assert.equal(publisherFromBundle('Humble RPG Book Bundle: Pathfinder Worldscape presented by Paizo and Dynamite'), null); // multi-publisher
+  assert.equal(publisherFromBundle('Humble RPG Book Bundle: Pathfinder Worldscape presented by Paizo and Dynamite').publisher, 'Dynamite Entertainment');
+  assert.equal(publisherFromBundle("Skybound's The Walking Dead Bundle presented by Humble Bundle").publisher, 'Image Comics');
+  assert.equal(publisherFromBundle('Humble Book Bundle: Example presented by Foo and Bar'), null); // multi-publisher
   assert.equal(publisherFromBundle('Humble Book Bundle: Cosplay'), null);
   assert.equal(normPublisher("O'Reilly Media, Inc."), "O'Reilly");
   assert.equal(normPublisher("O\u2019Reilly Media"), "O'Reilly");
   assert.equal(normPublisher('Apress®'), 'Apress');
-  assert.equal(normPublisher('Althea Press,'), 'Althea Press');
+  assert.equal(normPublisher('Althea Press,'), 'Callisto Media');
+  assert.equal(normPublisher('Acme Press,'), 'Acme Press');
   assert.equal(normPublisher('No Starch Press, Inc.'), 'No Starch Press');
 });
 

@@ -155,6 +155,8 @@ def main():
     for ent, rs in by_ent.items():
         if all(r.get('publisherSource') in ('bundle-fallback', 'unknown') for r in rs):
             found = publisher_from_bundle(rs[0].get('bundle')) or publisher_from_files(rs)
+        elif rs[0].get('bundle') in BUNDLES and all(r.get('publisherSource') != 'file-metadata' for r in rs):
+            found = (BUNDLES[rs[0]['bundle']], 'bundle-map')
         else:
             norm = norm_publisher(rs[0].get('publisher'))
             found = (norm, rs[0].get('publisherSource') or 'alias') if norm and norm != rs[0].get('publisher') else None
