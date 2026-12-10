@@ -53,10 +53,12 @@ while [ $fails -lt 20 ]; do
     0) echo "RUN COMPLETE (pass $PASS) — summary in _meta/last_run.json"; exit 0 ;;
     3) echo "RUN PAUSED: free space below MIN_FREE_GB"; exit 0 ;;
     4|130) echo "RUN PAUSED on request"; exit 0 ;;
+  esac
+  [ $stopping -eq 1 ] || [ -e _meta/STOP ] && { echo "RUN PAUSED on request"; exit 0; }
+  case $code in
     5) echo "$(date '+%F %T') LOGIN EXPIRED/MISSING: put a fresh cookies.json in place (see README); retrying in 10 min"
        pause 600; continue ;;
   esac
-  [ $stopping -eq 1 ] || [ -e _meta/STOP ] && { echo "RUN PAUSED on request"; exit 0; }
   fails=$((fails+1))
   echo "run exited with $code; restarting in 5 min (attempt $fails/20)"; pause 300
   [ -e _meta/STOP ] && { echo "RUN PAUSED on request"; exit 0; }

@@ -305,7 +305,9 @@ The publisher is decided in this order:
 4. Otherwise, the **bundle name** itself becomes the folder.
 
 `aliases` merge spelling variants ("O'Reilly Media, Inc." → `O'Reilly`). To improve the folders,
-add entries to `src/publishers.json`, rebuild or restart the container, and re-file what's already downloaded:
+add entries to `src/publishers.json`, rebuild the image (`docker compose build`, or rebuild the project in
+Container Manager; `src/` is copied into the image, so a restart alone won't see the change), then re-file
+what's already downloaded.
 
 The container exits when a run finishes, so start a one-off container from the same image and
 volume. Run these from the project folder, with your own `PUID:PGID`:

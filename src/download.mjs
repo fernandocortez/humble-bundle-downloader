@@ -174,7 +174,7 @@ async function fetchBundle(peId, attempt = 0) {
 
 // ---------- job queue ----------
 const jobs = [];
-let bundleIdx = 0, fetching = null, queuedEnts = 0, stop = false, paused = false, stopRequested = false, signingBroken = false, authLost = false;
+let fatalErr = null, bundleIdx = 0, fetching = null, queuedEnts = 0, stop = false, paused = false, stopRequested = false, signingBroken = false, authLost = false;
 const stats = { files: 0, bytes: 0, linked: 0, skipped: 0, failed: 0, ents: 0, unavailable: 0 };
 const failures = []; // {title, filename, reason}
 const fail = (title, filename, reason) => { stats.failed++; failures.push({ title, filename, reason: redact(reason) }); };
@@ -440,7 +440,10 @@ async function processJob(job) {
 
 async function worker(n) {
   for (;;) {
-    const job = await nextJob(); if (!job) return;
+    let job;
+    try { job = await nextJob(); } // a failed bundle-page fetch (e.g. login expired): let other workers finish their files, then report it
+    catch (e) { fatalErr ??= e; stop = true; return; }
+    if (!job) return;
     log(`[${n}] ${job.title}  (${job.files.map(f => f.ext).join(',')})  — ${job.bundle}`);
     if (DRY) { stats.ents++; continue; }
     try { await processJob(job); } catch (e) { fail(job.title, '-', e.message); log(`  ✗ job error ${job.title}: ${redact(e.stack || e.message)}`); }
@@ -466,6 +469,7 @@ try {
   log(`${bundles.length} bundles/purchases with DRM-free downloads`);
   ticker = setInterval(() => { const s = (Date.now() - t0) / 1000; log(`-- progress: ${stats.ents} items, ${stats.files} files, ${GB(stats.bytes)} in ${(s / 60).toFixed(0)} min (${(stats.bytes / 1e6 / s).toFixed(1)} MB/s), bundle ${bundleIdx}/${bundles.length}, disk ${diskWouldExceed(0).pct}%`); }, 5 * 60e3);
   await Promise.all(Array.from({ length: CONC }, (_, i) => worker(i + 1)));
+  if (fatalErr) throw fatalErr;
   code = authLost ? 5 : signingBroken ? 1 : paused ? 3 : stopRequested ? 4 : 0;
 } catch (e) { log('FATAL', redact(e.stack || e.message)); code = e instanceof AuthError ? 5 : 1; }
 finally { clearInterval(ticker); await browser?.close().catch(() => { }); }

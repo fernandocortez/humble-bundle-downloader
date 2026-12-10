@@ -6,7 +6,8 @@ library/ebooks/<Publisher>/<Title>/; _meta/downloaded.jsonl and the manifest/che
 
 Dry run by default:   python3 -I src/reorganize.py
 Apply the moves:      python3 -I src/reorganize.py --apply
-Docker:               docker exec humble-downloader python3 -I /app/src/reorganize.py [--apply]
+Docker (from the project folder, with your PUID:PGID):
+  docker run --rm -u 1026:100 -v "$PWD/data:/data" --entrypoint python3 humble-downloader -I /app/src/reorganize.py [--apply]
 Don't run it while a download is in progress. If the container was killed (no '=== end' in download.log),
 add --force to skip that check.
 """
@@ -116,6 +117,8 @@ def prune_empty(d):
 def save(recs, moves, final, retag):
     unmoved = set(moves) - set(final)  # only after a failed move
     stuck = {r['entitlement'] for r in recs if r['path'] in unmoved}
+    if not final and not set(retag) - stuck:
+        return  # nothing changed: leave downloaded.jsonl and its .bak alone
     for r in recs:
         r['path'] = final.get(r['path'], r['path'])
         if r.get('linkedFrom'):
@@ -156,8 +159,11 @@ def main():
         retag[ent] = (pub, source)
         new_dir = os.path.join(LIB, seg(pub, 120), seg(rs[0]['title'], 150))
         for r in rs:
-            if r['how'] in OWNS_FILE and r['path'] not in moves and os.path.exists(os.path.join(ROOT, r['path'])):
-                moves[r['path']] = os.path.join(new_dir, os.path.basename(r['path']))
+            dst = os.path.join(new_dir, os.path.basename(r['path']))
+            src = os.path.join(ROOT, r['path'])
+            # already there (e.g. moved by an earlier --apply that failed part-way): nothing to move
+            if r['how'] in OWNS_FILE and r['path'] not in moves and os.path.exists(src) and os.path.abspath(src) != os.path.abspath(dst):
+                moves[r['path']] = dst
     print(f'{len(retag)} items ({len(moves)} files) can move to a publisher folder')
     for ent, (pub, source) in sorted(retag.items(), key=lambda x: x[1][0]):
         r = by_ent[ent][0]
