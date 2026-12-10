@@ -1,0 +1,18 @@
+{
+  "name": "humble-bundle-downloader",
+  "version": "1.0.0",
+  "description": "Download your whole Humble Bundle ebook and comics library, organized by publisher, with checksums. Built to run unattended in Docker on a Synology NAS.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "src/run.sh",
+    "download": "node src/download.mjs",
+    "status": "python3 -I src/status.py",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

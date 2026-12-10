@@ -1,0 +1,21 @@
+# Synology: Container Manager > Project > Create, point it at this folder ("use existing compose.yaml").
+# Anywhere else: docker compose up -d --build
+# Settings live in .env (copy .env.example to .env). See README.md.
+services:
+  humble:
+    build: .
+    image: humble-downloader:latest
+    container_name: humble-downloader
+    command: ["1"]                       # 1 = pdf/epub/cbz/cbr/zip (+ mobi/prc only when nothing else exists); 2 = the remaining mobi/prc copies
+    restart: on-failure                  # exits 0 when finished/paused, so it doesn't loop after completion
+    init: true                           # reaps curl/firefox child processes
+    stop_grace_period: 30m               # `docker stop` lets in-flight files finish (preferred: touch data/_meta/STOP)
+    user: "${PUID:-1026}:${PGID:-100}"   # must own the data folder; run `id` on the NAS
+    shm_size: 1gb
+    mem_limit: 3g
+    environment:
+      - TZ=${TZ:-UTC}
+      - CONCURRENCY=${CONCURRENCY:-4}
+      - MIN_FREE_GB=${MIN_FREE_GB:-20}
+    volumes:
+      - ${DATA_PATH:-./data}:/data

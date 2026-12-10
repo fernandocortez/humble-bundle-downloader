@@ -1,0 +1,13 @@
+# Your library, login cookies and run state. Never commit these.
+data/
+_meta/
+library/
+.env
+cookies*.json
+
+node_modules/
+.tools/
+__pycache__/
+*.pyc
+.claude/
+*.tar.gz
