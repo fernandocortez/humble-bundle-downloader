@@ -317,7 +317,8 @@ sudo docker run --rm -u 1026:100 -v "$PWD/data:/data" --entrypoint python3 humbl
 sudo docker run --rm -u 1026:100 -v "$PWD/data:/data" --entrypoint python3 humble-downloader -I /app/src/reorganize.py --apply   # move files
 ```
 
-`reorganize.py` only touches items that ended up in a bundle-name folder. It moves their files,
+`reorganize.py` re-files items that landed in a bundle-name folder and merges publisher folders
+whose names normalize to the same alias in `src/publishers.json`. It moves their files,
 updates `downloaded.jsonl` (keeping a `.bak`), and rebuilds the manifest. It refuses to run while a
 download looks active. If the container was killed (out of memory, or the NAS lost power) the log has
 no end marker; when you're sure nothing is running, add `--force`.

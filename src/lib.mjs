@@ -28,7 +28,7 @@ export function makePublisherRules(cfg) {
   const aliases = cfg.aliases || {}, bundles = cfg.bundles || {};
   function normPublisher(p) {
     if (!p) return null;
-    let s = p.replace(/\s+/g, ' ').trim();
+    let s = p.replace(/[\u2018\u2019]/g, "'").replace(/[®™]/g, '').replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim();
     if (aliases[s.toLowerCase()]) return aliases[s.toLowerCase()];
     for (let i = 0; i < 3; i++) s = s.replace(/[,\s]+(inc\.?|llc\.?|ltd\.?|limited|co\.,? ltd\.?|corp\.?|corporation|gmbh|s\.a\.)$/i, '').trim();
     return aliases[s.toLowerCase()] || s || null;

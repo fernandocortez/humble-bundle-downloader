@@ -52,7 +52,10 @@ def norm_publisher(p):
     """Mirror of normPublisher() in src/lib.mjs."""
     if not p:
         return None
-    s = re.sub(r'\s+', ' ', p).strip()
+    s = re.sub(r'[\u2018\u2019]', "'", p)
+    s = re.sub(r'[®™]', '', s)
+    s = re.sub(r'\s+', ' ', s)
+    s = re.sub(r'[,\s]+$', '', s).strip()
     if s.lower() in ALIASES:
         return ALIASES[s.lower()]
     for _ in range(3):
@@ -150,9 +153,11 @@ def main():
         by_ent.setdefault(r['entitlement'], []).append(r)
     moves, retag = {}, {}  # old rel path -> new rel path; entitlement -> (publisher, source)
     for ent, rs in by_ent.items():
-        if not all(r.get('publisherSource') in ('bundle-fallback', 'unknown') for r in rs):
-            continue
-        found = publisher_from_bundle(rs[0].get('bundle')) or publisher_from_files(rs)
+        if all(r.get('publisherSource') in ('bundle-fallback', 'unknown') for r in rs):
+            found = publisher_from_bundle(rs[0].get('bundle')) or publisher_from_files(rs)
+        else:
+            norm = norm_publisher(rs[0].get('publisher'))
+            found = (norm, rs[0].get('publisherSource') or 'alias') if norm and norm != rs[0].get('publisher') else None
         if not found or found[0] == rs[0]['publisher']:
             continue
         pub, source = found

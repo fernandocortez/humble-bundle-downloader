@@ -35,13 +35,17 @@ test('publisher rules', () => {
   assert.equal(publisherFromBundle('Humble RPG Book Bundle: Pathfinder Worldscape presented by Paizo and Dynamite'), null); // multi-publisher
   assert.equal(publisherFromBundle('Humble Book Bundle: Cosplay'), null);
   assert.equal(normPublisher("O'Reilly Media, Inc."), "O'Reilly");
+  assert.equal(normPublisher("O\u2019Reilly Media"), "O'Reilly");
+  assert.equal(normPublisher('Apress®'), 'Apress');
+  assert.equal(normPublisher('Althea Press,'), 'Althea Press');
   assert.equal(normPublisher('No Starch Press, Inc.'), 'No Starch Press');
 });
 
 test('Python reorganize.py mirrors seg() and publisher rules', () => {
   const samples = ['Doctor Who: The Forgotten', 'AC/DC \\ "Best" <of>?', '...hidden. ', 'é'.repeat(200), '  a   b  '];
   const bundles = ['Humble Manga Bundle: Fairy Tail presented by Kodansha', 'Humble Comics Bundle: Best of BOOM!',
-    'Humble Book Bundle: Game Developer by Taylor & Francis', 'Humble Book Bundle: Cosplay', 'X by Paizo and Dynamite', 'Y by Acme Books, Inc.'];
+    'Humble Book Bundle: Game Developer by Taylor & Francis', 'Humble Book Bundle: Cosplay', 'X by Paizo and Dynamite',
+    'Y by Acme Books, Inc.', 'Z by O\u2019Reilly Media', 'W by Apress®'];
   const py = `import sys,json; sys.path.insert(0, sys.argv[1]); import reorganize as r
 d = json.loads(sys.argv[2])
 print(json.dumps({'seg': [r.seg(s) for s in d['s']], 'pub': [list(r.publisher_from_bundle(b) or []) or None for b in d['b']]}))`;
